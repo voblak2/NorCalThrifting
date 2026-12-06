@@ -5,6 +5,6 @@
   "installCommand": "npm install",
   "rewrites": [
     { "source": "/sitemap-listings.xml", "destination": "https://norcal-thrifting-api.onrender.com/sitemap-listings.xml" },
-    { "source": "/((?!.*\..*).*)", "destination": "/index.html" }
+    { "source": "/((?!.*\\..*).*)", "destination": "/index.html" }
   ]
 }
