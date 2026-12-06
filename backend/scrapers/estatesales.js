@@ -14,7 +14,7 @@
 // JSON-LD field mapping:
 //   name        → title
 //   startDate   → sale_date + start_time (converted from UTC to Pacific time)
-//   endDate     → end_time (last-day close time) + expires_at
+//   endDate     → end_date (last day, Pacific) + end_time (last-day close time) + expires_at
 //   description → description
 //   location.address → full PostalAddress for geocoding
 
@@ -201,7 +201,7 @@ async function processSale(saleUrl) {
 
   // Parse dates from ISO UTC timestamps, convert to Pacific local time
   const { saleDate, startTime } = parsePacificDateTime(jsonLd.startDate);
-  const { startTime: endTime }  = parsePacificDateTime(jsonLd.endDate);
+  const { saleDate: endDate, startTime: endTime } = parsePacificDateTime(jsonLd.endDate);
   const expiresAt = jsonLd.endDate ? addDays(jsonLd.endDate.slice(0, 10), 2) : null;
 
   // Extract sale ID from the URL for the source_id
@@ -250,6 +250,7 @@ async function processSale(saleUrl) {
       zip:             addr.postalCode,
       lat, lng,
       sale_date:       saleDate,
+      end_date:        endDate,
       start_time:      startTime,
       end_time:        endTime,
       categories:      ['Estate Sale'],

@@ -22,6 +22,18 @@ export function formatDate(s) {
   const d = new Date(s + "T12:00:00");
   return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
 }
+// Multi-day sales (estate sales usually run Thu–Sat or Fri–Sun) carry an
+// end_date; show the span so a sale that started yesterday doesn't look past.
+export function formatDateRange(sale) {
+  if (!sale.end_date || sale.end_date === sale.sale_date) return formatDate(sale.sale_date);
+  const short = s => new Date(s + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  return `${short(sale.sale_date)} – ${short(sale.end_date)}`;
+}
+// Local calendar date as YYYY-MM-DD. Not toISOString(), which is UTC and in
+// California rolls over to tomorrow in the late afternoon.
+export function localDateStr(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 export function formatTime(t) {
   if (!t) return null;
   const [h, m] = t.split(":").map(Number);

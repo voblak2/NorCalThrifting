@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { MapPin, Calendar, Clock, Tag, ExternalLink, ShoppingBag, ChevronLeft, Loader2, AlertCircle } from 'lucide-react';
-import { API_URL, resolvePhotoUrl, formatDate, formatTime, buildMapUrl } from './shared.js';
+import { API_URL, resolvePhotoUrl, formatDateRange, formatTime, buildMapUrl } from './shared.js';
 import { useSEO, SITE_URL, SITE_NAME } from './useSEO.js';
 
 const infoRowStyle = { display: "flex", alignItems: "flex-start", gap: "10px", color: "#6B5444", fontSize: "15px" };
@@ -48,6 +48,7 @@ function buildJsonLd(sale, url, image) {
   // An Event without a startDate is invalid structured data — undated
   // Craigslist posts get no JSON-LD at all.
   if (!isValidDate(sale.sale_date)) return undefined;
+  const lastDay = isValidDate(sale.end_date) ? sale.end_date : sale.sale_date;
 
   return {
     '@context': 'https://schema.org',
@@ -55,7 +56,7 @@ function buildJsonLd(sale, url, image) {
     name: sale.title,
     description: sale.description || undefined,
     startDate: toISODateTime(sale.sale_date, sale.start_time),
-    endDate: toISODateTime(sale.sale_date, sale.end_time) || toISODateTime(sale.sale_date, sale.start_time),
+    endDate: toISODateTime(lastDay, sale.end_time) || toISODateTime(lastDay, sale.start_time),
     eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
     eventStatus: 'https://schema.org/EventScheduled',
     location: {
@@ -114,7 +115,7 @@ export default function ListingDetail() {
   const title = sale
     ? isThrift
       ? `${sale.title} — Thrift Store in ${sale.city}, CA | ${SITE_NAME}`
-      : `${sale.title} — ${sale.city}, CA on ${formatDate(sale.sale_date)} | ${SITE_NAME}`
+      : `${sale.title} — ${sale.city}, CA on ${formatDateRange(sale)} | ${SITE_NAME}`
     : notFound
       ? `Listing not found | ${SITE_NAME}`
       : fetchError
@@ -124,7 +125,7 @@ export default function ListingDetail() {
   const description = sale
     ? (sale.description?.slice(0, 155) || (isThrift
         ? `${sale.title}, a thrift store in ${sale.city}, CA.`
-        : `${sale.title} in ${sale.city}, CA on ${formatDate(sale.sale_date)}.`))
+        : `${sale.title} in ${sale.city}, CA on ${formatDateRange(sale)}.`))
     : undefined;
 
   useSEO({
@@ -253,7 +254,7 @@ export default function ListingDetail() {
                 <>
                   <div style={infoRowStyle}>
                     <Calendar size={17} color="#A8542C" style={{ flexShrink: 0 }} />
-                    <span>{formatDate(sale.sale_date)}</span>
+                    <span>{formatDateRange(sale)}</span>
                   </div>
                   {(sale.start_time || sale.end_time) && (
                     <div style={infoRowStyle}>

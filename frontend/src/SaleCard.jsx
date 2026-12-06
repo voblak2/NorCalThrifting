@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { Link } from 'react-router-dom';
 import { MapPin, Calendar, Clock, Tag, ExternalLink, Heart, ShoppingBag } from 'lucide-react';
-import { resolvePhotoUrl, formatDate, formatTime, buildMapUrl } from './shared.js';
+import { resolvePhotoUrl, formatDateRange, formatTime, buildMapUrl } from './shared.js';
 
 const infoRowStyle = { display: "flex", alignItems: "flex-start", gap: "10px", color: "#6B5444", fontSize: "14px" };
 
@@ -94,7 +94,7 @@ function SaleCard({
           <>
             <div style={infoRowStyle}>
               <Calendar size={16} color="#A8542C" style={{ flexShrink: 0 }} />
-              <span>{formatDate(sale.sale_date)}</span>
+              <span>{formatDateRange(sale)}</span>
             </div>
             {(sale.start_time || sale.end_time) && (
               <div style={infoRowStyle}>

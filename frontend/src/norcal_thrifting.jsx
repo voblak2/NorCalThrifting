@@ -4,7 +4,7 @@ import {
   Heart, Filter, Plus, Loader2, AlertCircle, Map, Home, Zap, ShoppingBag,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { API_URL, formatDate, formatTime, buildMapUrl } from './shared.js';
+import { API_URL, formatDate, formatTime, buildMapUrl, localDateStr } from './shared.js';
 import { useSEO } from './useSEO.js';
 import SaleCard from './SaleCard.jsx';
 import { LOCATIONS } from './locations.js';
@@ -133,7 +133,7 @@ export default function NorCalThrifting() {
     sat.setDate(today.getDate() + daysToSat);
     const sun = new Date(sat);
     sun.setDate(sat.getDate() + 1);
-    return { from: sat.toISOString().slice(0, 10), to: sun.toISOString().slice(0, 10) };
+    return { from: localDateStr(sat), to: localDateStr(sun) };
   }, []);
 
   const weekendActive = dateFrom === weekendDates.from && dateTo === weekendDates.to;
@@ -435,12 +435,11 @@ export default function NorCalThrifting() {
     let results = sales;
     if (usingFallback) {
       const q = query.trim().toLowerCase();
-      const todayStr = new Date().toISOString().slice(0, 10);
       results = results.filter(s => {
         // if (stateFilter !== "All" && s.state !== stateFilter) return false; // disabled — see STATES comment above
         if (cityFilter !== "All" && s.city !== cityFilter) return false;
         if (saleType && s.sale_type && s.sale_type !== saleType) return false;
-        if (dateFrom && s.sale_date && s.sale_date < dateFrom) return false;
+        if (dateFrom && s.sale_date && (s.end_date || s.sale_date) < dateFrom) return false;
         if (dateTo   && s.sale_date && s.sale_date > dateTo)   return false;
         if (!q) return true;
         return (
@@ -453,10 +452,11 @@ export default function NorCalThrifting() {
     }
     if (openNow) {
       const now = new Date();
-      const todayStr = now.toISOString().slice(0, 10);
+      const todayStr = localDateStr(now);
       const nowTime = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
       results = results.filter(s => {
-        if (s.sale_date !== todayStr) return false;
+        // Open today if today falls within the sale's first..last day.
+        if (!s.sale_date || s.sale_date > todayStr || (s.end_date || s.sale_date) < todayStr) return false;
         const start = s.start_time || '00:00';
         const end   = s.end_time   || '23:59';
         return nowTime >= start && nowTime <= end;

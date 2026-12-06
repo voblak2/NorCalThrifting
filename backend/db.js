@@ -7,6 +7,7 @@
 
 import { createClient } from '@libsql/client';
 import { sameStoreName } from './dedupe.js';
+import { pacificToday, addDays } from './dateUtils.js';
 
 const client = createClient({
   url:       process.env.TURSO_DATABASE_URL || 'file:./data/sales.db',
@@ -29,6 +30,7 @@ const SCHEMA = [
     lat             REAL,
     lng             REAL,
     sale_date       TEXT,
+    end_date        TEXT,
     start_time      TEXT,
     end_time        TEXT,
     categories      TEXT    NOT NULL DEFAULT '[]',
@@ -133,6 +135,24 @@ try {
   if (!/duplicate column/i.test(err.message)) throw err;
 }
 
+// end_date is the last day of a multi-day sale (estate sales usually run
+// Thu–Sat or Fri–Sun); NULL means a one-day sale, so COALESCE(end_date,
+// sale_date) is always "the last day this sale is open". Without it, a sale
+// was hidden from its second day onward and hard-deleted by the nightly
+// cleanup while still running.
+try {
+  await client.execute(`ALTER TABLE sales ADD COLUMN end_date TEXT`);
+} catch (err) {
+  if (!/duplicate column/i.test(err.message)) throw err;
+}
+// One-time backfill for estate sales scraped before end_date existed: their
+// expires_at was always set to endDate + 2 days. Idempotent (only NULL rows),
+// and the next scrape overwrites it with the real value anyway.
+await client.execute(`
+  UPDATE sales SET end_date = date(expires_at, '-2 days')
+  WHERE source = 'estatesales' AND end_date IS NULL AND expires_at IS NOT NULL
+    AND date(expires_at, '-2 days') > sale_date`);
+
 // TOTP-based 2FA, admin accounts only. totp_secret is staged on 2fa/setup and
 // only takes effect once totp_enabled flips to 1 on 2fa/confirm — a half-finished
 // setup sitting in totp_secret never affects login. backup_codes is a JSON array
@@ -169,9 +189,9 @@ export async function upsertSale(sale) {
     sql: `
       INSERT INTO sales (
         source, source_url, source_id, title, description, address,
-        city, state, zip, lat, lng, sale_date, start_time, end_time,
+        city, state, zip, lat, lng, sale_date, end_date, start_time, end_time,
         categories, address_visible, location_approx, expires_at, sale_type, status, posted_by, photo_urls
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(source, source_id) DO UPDATE SET
         title=excluded.title,
         description=excluded.description,
@@ -182,6 +202,7 @@ export async function upsertSale(sale) {
         lat=excluded.lat,
         lng=excluded.lng,
         sale_date=excluded.sale_date,
+        end_date=excluded.end_date,
         start_time=excluded.start_time,
         end_time=excluded.end_time,
         categories=excluded.categories,
@@ -205,6 +226,7 @@ export async function upsertSale(sale) {
       sale.lat              ?? null,
       sale.lng              ?? null,
       sale.sale_date        ?? null,
+      sale.end_date && sale.end_date > (sale.sale_date ?? '') ? sale.end_date : null,
       sale.start_time       ?? null,
       sale.end_time         ?? null,
       JSON.stringify(sale.categories  ?? []),
@@ -307,19 +329,21 @@ export async function enrichThriftStoreDescription(id, { description, categories
 // ---------- Query ----------
 
 export async function searchSales(opts = {}) {
+  const today = pacificToday();
   const where = [
-    `(expires_at IS NULL OR expires_at >= date('now'))`,
+    `(expires_at IS NULL OR expires_at >= ?)`,
     // Hide anything dated before today, but never touch listings with no
     // sale_date at all (thrift stores, other permanent directory entries,
     // and undated submissions) — those pass through unfiltered. Was
     // accidentally dropped in commit d1991d3 while splitting this query
     // into dated/permanent halves — restored here so both that legacy path
     // and the offset-based pagination path (which spreads this same `where`
-    // array) inherit it again.
-    `(sale_date IS NULL OR sale_date >= date('now'))`,
+    // array) inherit it again. Compares the sale's LAST day (end_date for
+    // multi-day sales) against today in Pacific time — see pacificToday().
+    `(sale_date IS NULL OR COALESCE(end_date, sale_date) >= ?)`,
     ...(opts.status === 'all' ? [] : [`status = 'active'`]),
   ];
-  const args = [];
+  const args = [today, today]; // binds the two placeholders above, in order
 
   if (opts.state && opts.state !== 'All') {
     where.push('state = ?');
@@ -357,7 +381,9 @@ export async function searchSales(opts = {}) {
     // Undated (permanent) rows always pass a date filter, matching the
     // legacy path's behavior — a thrift store has no date to fall outside
     // a range.
-    if (opts.from) { pagWhere.push('(sale_date IS NULL OR sale_date >= ?)'); pagArgs.push(opts.from); }
+    // A multi-day sale matches a range it overlaps: open on or after `from`
+    // (by its last day) and starting on or before `to`.
+    if (opts.from) { pagWhere.push('(sale_date IS NULL OR COALESCE(end_date, sale_date) >= ?)'); pagArgs.push(opts.from); }
     if (opts.to)   { pagWhere.push('(sale_date IS NULL OR sale_date <= ?)'); pagArgs.push(opts.to); }
 
     const pageLimit = Math.min(Math.max(parseInt(opts.limit) || 20, 1), 500);
@@ -381,7 +407,7 @@ export async function searchSales(opts = {}) {
   // subject to `limit` and to an explicit from/to date range when given.
   const datedWhere = [...where, 'sale_date IS NOT NULL'];
   const datedArgs = [...args];
-  if (opts.from) { datedWhere.push('sale_date >= ?'); datedArgs.push(opts.from); }
+  if (opts.from) { datedWhere.push('COALESCE(end_date, sale_date) >= ?'); datedArgs.push(opts.from); }
   if (opts.to)   { datedWhere.push('sale_date <= ?'); datedArgs.push(opts.to); }
 
   // No pagination UI exists, so a caller that omits limit should get
@@ -428,13 +454,18 @@ export async function getSaleById(id) {
 
 export async function deleteExpired() {
   const before = await countSales();
-  await client.execute(`DELETE FROM sales WHERE expires_at < date('now')`);
+  const today = pacificToday();
+  await client.execute({ sql: `DELETE FROM sales WHERE expires_at < ?`, args: [today] });
   // Belt-and-suspenders cleanup: expires_at is source-specific (e.g. Craigslist
   // sets a flat 14-day expiry from scrape time, decoupled from the actual
   // sale_date), so a dated listing can outlive its sale_date there. Hard-delete
-  // anything more than 1 day past its sale_date, leaving sale_date IS NULL rows
-  // (thrift stores, other permanent directory entries) untouched.
-  await client.execute(`DELETE FROM sales WHERE sale_date IS NOT NULL AND sale_date < date('now', '-1 day')`);
+  // anything more than 1 day past its last day (end_date for multi-day sales),
+  // leaving sale_date IS NULL rows (thrift stores, other permanent directory
+  // entries) untouched.
+  await client.execute({
+    sql: `DELETE FROM sales WHERE sale_date IS NOT NULL AND COALESCE(end_date, sale_date) < ?`,
+    args: [addDays(today, -1)],
+  });
   return before - await countSales();
 }
 
@@ -458,6 +489,7 @@ function deserialize(row) {
     lat:             row.lat,
     lng:             row.lng,
     sale_date:       row.sale_date,
+    end_date:        row.end_date,
     start_time:      row.start_time,
     end_time:        row.end_time,
     categories:      JSON.parse(row.categories  || '[]'),
@@ -611,8 +643,8 @@ export async function hasFavorite(userId, saleId) {
 // ---------- Admin ----------
 
 export async function getAdminSales({ status = null, limit = 200 } = {}) {
-  const where = [`(expires_at IS NULL OR expires_at >= date('now'))`];
-  const args = [];
+  const where = [`(expires_at IS NULL OR expires_at >= ?)`];
+  const args = [pacificToday()];
   if (status && status !== 'all') {
     where.push('status = ?');
     args.push(status);
@@ -658,9 +690,10 @@ export async function updateUserRole(userId, role) {
 }
 
 export async function countPendingSales() {
-  const result = await client.execute(
-    `SELECT COUNT(*) as n FROM sales WHERE status = 'pending' AND (expires_at IS NULL OR expires_at >= date('now'))`
-  );
+  const result = await client.execute({
+    sql: `SELECT COUNT(*) as n FROM sales WHERE status = 'pending' AND (expires_at IS NULL OR expires_at >= ?)`,
+    args: [pacificToday()],
+  });
   return Number(result.rows[0]?.n ?? 0);
 }
 

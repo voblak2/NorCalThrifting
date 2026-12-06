@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { MapPin } from 'lucide-react';
-import { formatDate, formatTime, buildMapUrl } from './shared.js';
+import { formatDateRange, formatTime, buildMapUrl } from './shared.js';
 
 const SACRAMENTO = [38.5816, -121.4944];
 
@@ -89,7 +89,7 @@ export default function MapView({ sales }) {
                     ) : (
                       <>
                         <p style={{ margin: '0 0 4px', fontSize: '13px', color: '#6B5444' }}>
-                          {sale.city}, {sale.state} · {formatDate(sale.sale_date)}
+                          {sale.city}, {sale.state} · {formatDateRange(sale)}
                         </p>
                         {(sale.start_time || sale.end_time) && (
                           <p style={{ margin: '0 0 4px', fontSize: '12px', color: '#9A8472' }}>
