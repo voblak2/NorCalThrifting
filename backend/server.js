@@ -31,7 +31,7 @@ import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
 import cron from 'node-cron';
-import { searchSales, getSaleById, upsertSale, countSales, getLastScraperRun, createStoreSuggestion, createContactMessage } from './db.js';
+import { searchSales, getSitemapListings, getSaleById, upsertSale, countSales, getLastScraperRun, createStoreSuggestion, createContactMessage } from './db.js';
 import { geocode } from './geocode.js';
 import { requireAuth, optionalAuth } from './auth.js';
 import authRoutes from './routes/auth.js';
@@ -139,6 +139,34 @@ app.get('/api/sales', async (req, res) => {
   } catch (err) {
     console.error('[api] /sales error:', err);
     res.status(500).json({ error: 'search_failed' });
+  }
+});
+
+// Listing half of the sitemap, generated per request so it's always current.
+// The old build-time sitemap only refreshed on a frontend deploy and was ~75%
+// dead links by Dec 2026. Vercel proxies www.norcalthrifting.com/sitemap-listings.xml
+// here (frontend/vercel.json); sitemap.xml (an index) and sitemap-pages.xml
+// are static files built with the frontend.
+const SITE_URL = 'https://www.norcalthrifting.com';
+app.get('/sitemap-listings.xml', async (req, res) => {
+  try {
+    const listings = await getSitemapListings();
+    const urls = listings.map(l => {
+      const lastmod = /^\d{4}-\d{2}-\d{2}/.test(l.created_at || '') ? `<lastmod>${l.created_at.slice(0, 10)}</lastmod>` : '';
+      return `  <url><loc>${SITE_URL}/listing/${l.id}</loc>${lastmod}</url>`;
+    });
+    res.type('application/xml');
+    res.set('Cache-Control', 'public, max-age=3600, s-maxage=3600');
+    res.send([
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      ...urls,
+      '</urlset>',
+      '',
+    ].join('\n'));
+  } catch (err) {
+    console.error('[api] sitemap error:', err);
+    res.status(500).type('text/plain').send('sitemap_failed');
   }
 });
 

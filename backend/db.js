@@ -328,10 +328,13 @@ export async function enrichThriftStoreDescription(id, { description, categories
 
 // ---------- Query ----------
 
+// Which listings the public can see, shared by searchSales() and the sitemap
+// so the two can't drift apart. Binds two parameters, both pacificToday().
+const PUBLICLY_CURRENT = `((expires_at IS NULL OR expires_at >= ?) AND (sale_date IS NULL OR COALESCE(end_date, sale_date) >= ?))`;
+
 export async function searchSales(opts = {}) {
   const today = pacificToday();
   const where = [
-    `(expires_at IS NULL OR expires_at >= ?)`,
     // Hide anything dated before today, but never touch listings with no
     // sale_date at all (thrift stores, other permanent directory entries,
     // and undated submissions) — those pass through unfiltered. Was
@@ -340,10 +343,11 @@ export async function searchSales(opts = {}) {
     // and the offset-based pagination path (which spreads this same `where`
     // array) inherit it again. Compares the sale's LAST day (end_date for
     // multi-day sales) against today in Pacific time — see pacificToday().
-    `(sale_date IS NULL OR COALESCE(end_date, sale_date) >= ?)`,
+    // Also hides rows past expires_at.
+    PUBLICLY_CURRENT,
     ...(opts.status === 'all' ? [] : [`status = 'active'`]),
   ];
-  const args = [today, today]; // binds the two placeholders above, in order
+  const args = [today, today]; // PUBLICLY_CURRENT's two placeholders
 
   if (opts.state && opts.state !== 'All') {
     where.push('state = ?');
@@ -442,6 +446,17 @@ export async function searchSales(opts = {}) {
   });
 
   return [...datedResult.rows, ...permanentResult.rows].map(deserialize);
+}
+
+// Every publicly visible listing (id + first-seen date), for the sitemap.
+// No limit: unlike the feed, the sitemap must list everything.
+export async function getSitemapListings() {
+  const today = pacificToday();
+  const result = await client.execute({
+    sql: `SELECT id, created_at FROM sales WHERE status = 'active' AND ${PUBLICLY_CURRENT} ORDER BY id`,
+    args: [today, today],
+  });
+  return result.rows.map(r => ({ id: Number(r.id), created_at: r.created_at }));
 }
 
 export async function getSaleById(id) {
