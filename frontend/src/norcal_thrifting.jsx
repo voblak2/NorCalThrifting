@@ -504,6 +504,18 @@ export default function NorCalThrifting() {
   };
 
   // ─── Description expand/collapse ───────────────────────────────────────────
+  // After an admin deletes a listing from a card or map pin: drop it locally
+  // (and from saved favorites, whose server rows the delete already removed).
+  const removeSale = useCallback((id) => {
+    setSales(prev => prev.filter(s => s.id !== id));
+    setFavorites(prev => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+
   const toggleExpanded = (id) => {
     setExpandedIds(prev => {
       const next = new Set(prev);
@@ -817,7 +829,7 @@ export default function NorCalThrifting() {
       {/* ─── Map view ─────────────────────────────────────────────────────── */}
       {viewMode === 'map' && (
         <Suspense fallback={<LoadingFallback minHeight="400px" />}>
-          <MapView sales={filtered} />
+          <MapView sales={filtered} onDeleted={usingFallback ? undefined : removeSale} />
         </Suspense>
       )}
 
@@ -849,6 +861,7 @@ export default function NorCalThrifting() {
             expanded={expandedIds.has(sale.id)}
             onToggleExpanded={() => toggleExpanded(sale.id)}
             showDetailsLink={!usingFallback}
+            onDeleted={usingFallback ? undefined : removeSale}
           />
         ))}
       </div>

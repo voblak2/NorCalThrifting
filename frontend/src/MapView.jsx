@@ -6,6 +6,7 @@ import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { MapPin } from 'lucide-react';
 import { formatDateRange, formatTime, buildMapUrl } from './shared.js';
+import AdminDeleteButton from './AdminDeleteButton.jsx';
 
 const SACRAMENTO = [38.5816, -121.4944];
 
@@ -38,7 +39,9 @@ function FitBounds({ markers }) {
   return null;
 }
 
-export default function MapView({ sales }) {
+// `onDeleted` enables the admin-only Delete button in each popup; omit it
+// when the pins aren't real listings (homepage sample-data fallback).
+export default function MapView({ sales, onDeleted }) {
   const geocoded = sales.filter(s => s.lat != null && s.lng != null);
   const markerPositions = geocoded.map(s => [s.lat, s.lng]);
   const unmapped = sales.length - geocoded.length;
@@ -116,6 +119,9 @@ export default function MapView({ sales }) {
                     >
                       <MapPin size={12} /> Open in Maps
                     </a>
+                    {onDeleted && (
+                      <AdminDeleteButton sale={sale} onDeleted={onDeleted} variant="small" style={{ marginLeft: '6px' }} />
+                    )}
                   </div>
                 </Popup>
               </Marker>

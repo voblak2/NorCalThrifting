@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { Link } from 'react-router-dom';
 import { MapPin, Calendar, Clock, Tag, ExternalLink, Heart, ShoppingBag } from 'lucide-react';
 import { resolvePhotoUrl, formatDateRange, formatTime, buildMapUrl } from './shared.js';
+import AdminDeleteButton from './AdminDeleteButton.jsx';
 
 const infoRowStyle = { display: "flex", alignItems: "flex-start", gap: "10px", color: "#6B5444", fontSize: "14px" };
 
@@ -15,9 +16,14 @@ const infoRowStyle = { display: "flex", alignItems: "flex-start", gap: "10px", c
  * Memoized: the homepage renders up to 500 of these, and without this an
  * unrelated state change (typing in search, toggling one favorite) would
  * re-render and re-diff every card instead of just the one that changed.
+ *
+ * `onDeleted` enables the admin-only Delete button (it renders nothing for
+ * everyone else). Leave it out where the card isn't a real listing — e.g.
+ * the homepage's bundled sample data, whose ids could match real rows.
+ * Pass a stable function so memo still skips unchanged cards.
  */
 function SaleCard({
-  sale, favorited, onToggleFave, expanded, onToggleExpanded, showDetailsLink = true,
+  sale, favorited, onToggleFave, expanded, onToggleExpanded, showDetailsLink = true, onDeleted,
 }) {
   const openMap = (e) => {
     e.preventDefault();
@@ -142,6 +148,7 @@ function SaleCard({
       </div>
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center",
+        flexWrap: "wrap", gap: "10px",
         paddingTop: "14px", borderTop: "1px dashed #E8DCC8" }}>
         <span style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#9A8472" }}>
           <Tag size={12} />
@@ -154,7 +161,8 @@ function SaleCard({
             <>via {sale.source}</>
           )}
         </span>
-        <div style={{ display: "flex", gap: "8px" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+          {onDeleted && <AdminDeleteButton sale={sale} onDeleted={onDeleted} />}
           {showDetailsLink && (
             <Link to={`/listing/${sale.id}`}
               style={{

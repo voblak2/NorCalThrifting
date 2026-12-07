@@ -6,9 +6,10 @@ import { btnStyle } from './styles.js';
 import { useSEO } from './useSEO.js';
 import { useSales } from './useSales.js';
 import SuggestStoreModal from './SuggestStoreModal.jsx';
+import AdminDeleteButton from './AdminDeleteButton.jsx';
 
 export default function ThriftDirectory() {
-  const { sales, loading, error } = useSales('sale_type=thrift_store&limit=500');
+  const { sales, loading, error, removeSale } = useSales('sale_type=thrift_store&limit=500');
   const [showSuggest, setShowSuggest] = useState(false);
   const stores = useMemo(
     () => [...sales].sort((a, b) => a.city.localeCompare(b.city) || a.title.localeCompare(b.title)),
@@ -98,7 +99,8 @@ export default function ThriftDirectory() {
                   {store.city}, {store.state} {store.zip}
                 </span>
               </div>
-              <div style={{ display: "flex", gap: "8px", marginTop: "4px" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "4px" }}>
+                <AdminDeleteButton sale={store} onDeleted={removeSale} variant="small" />
                 <Link to={`/listing/${store.id}`} style={{
                   padding: "6px 12px", borderRadius: "8px", border: "1px solid #E8DCC8",
                   color: "#6B5444", textDecoration: "none", fontSize: "12.5px", fontWeight: 700,

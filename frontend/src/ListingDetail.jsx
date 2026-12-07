@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import { MapPin, Calendar, Clock, Tag, ExternalLink, ShoppingBag, ChevronLeft, Loader2, AlertCircle } from 'lucide-react';
 import { API_URL, resolvePhotoUrl, formatDateRange, formatTime, buildMapUrl } from './shared.js';
 import { useSEO, SITE_URL, SITE_NAME } from './useSEO.js';
+import AdminDeleteButton from './AdminDeleteButton.jsx';
 
 const infoRowStyle = { display: "flex", alignItems: "flex-start", gap: "10px", color: "#6B5444", fontSize: "15px" };
 
@@ -77,6 +78,7 @@ const FETCH_TIMEOUT_MS = 12000;
 
 export default function ListingDetail() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const [sale, setSale] = useState(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -284,6 +286,7 @@ export default function ListingDetail() {
             )}
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center",
+              flexWrap: "wrap", gap: "10px",
               paddingTop: "16px", borderTop: "1px dashed #E8DCC8" }}>
               {sale.source && (
                 <span style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#9A8472" }}>
@@ -298,16 +301,20 @@ export default function ListingDetail() {
                   )}
                 </span>
               )}
-              <a href={buildMapUrl(sale)} target="_blank" rel="noopener noreferrer"
-                style={{
-                  display: "inline-flex", alignItems: "center", gap: "6px",
-                  padding: "10px 16px", borderRadius: "10px",
-                  background: "#A8542C", color: "#FFFCF6",
-                  textDecoration: "none", fontSize: "14px", fontWeight: 700,
-                }}
-              >
-                <MapPin size={15} /> Open in Maps <ExternalLink size={13} />
-              </a>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginLeft: "auto" }}>
+                <AdminDeleteButton sale={sale} onDeleted={() => navigate('/', { replace: true })}
+                  style={{ padding: "10px 14px", fontSize: "14px" }} />
+                <a href={buildMapUrl(sale)} target="_blank" rel="noopener noreferrer"
+                  style={{
+                    display: "inline-flex", alignItems: "center", gap: "6px",
+                    padding: "10px 16px", borderRadius: "10px",
+                    background: "#A8542C", color: "#FFFCF6",
+                    textDecoration: "none", fontSize: "14px", fontWeight: 700,
+                  }}
+                >
+                  <MapPin size={15} /> Open in Maps <ExternalLink size={13} />
+                </a>
+              </div>
             </div>
           </article>
         )}

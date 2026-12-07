@@ -1,8 +1,9 @@
 // AdminDashboard.jsx — admin-only listings/users/scraper dashboard, split
 // out of norcal_thrifting.jsx and lazy-loaded (only admins ever open it).
 import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
-import { Shield, X, List, Users, RefreshCw, Loader2, MessageSquarePlus, Check, Lock, Mail, BarChart3 } from 'lucide-react';
+import { Shield, X, List, Users, RefreshCw, Loader2, MessageSquarePlus, Check, Lock, Mail, BarChart3, Search } from 'lucide-react';
 import { API_URL } from './shared.js';
+import AdminDeleteButton from './AdminDeleteButton.jsx';
 import ApproveSuggestionModal from './ApproveSuggestionModal.jsx';
 import TwoFactorSettings from './TwoFactorSettings.jsx';
 
@@ -24,14 +25,16 @@ export default function AdminDashboard({ user, onClose }) {
   const [scraperResult, setScraperResult] = useState(null);
   const [approvingSuggestion, setApprovingSuggestion] = useState(null);
   const [approvedNotice, setApprovedNotice] = useState(null);
-  const [confirmDelete, setConfirmDelete] = useState(null); // sale awaiting confirmation
-  const [deleting, setDeleting]     = useState(false);
-  const [toast, setToast]           = useState(null);       // { ok, text }
+  const [salesQuery, setSalesQuery] = useState('');   // what's typed in the search box
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [salesTotal, setSalesTotal] = useState(0);    // all matches, not just the rows shown
+  const [salesLoading, setSalesLoading] = useState(false);
 
-  const showToast = (ok, text) => {
-    setToast({ ok, text });
-    setTimeout(() => setToast(null), 3500);
-  };
+  // Search runs server-side across every listing; wait for a pause in typing.
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(salesQuery.trim()), 300);
+    return () => clearTimeout(t);
+  }, [salesQuery]);
 
   const loadStats = useCallback(() => {
     fetch(`${API_URL}/admin/stats`, { credentials: 'include' })
@@ -42,20 +45,38 @@ export default function AdminDashboard({ user, onClose }) {
 
   useEffect(() => { loadStats(); }, [loadStats]);
 
+  // Listings has its own effect + loading flag so the search box stays
+  // mounted (and keeps focus) while results load. `cancelled` drops
+  // responses that arrive after a newer search has already been sent.
   useEffect(() => {
+    if (tab !== 'listings') return;
+    let cancelled = false;
+    setSalesLoading(true);
+    setFetchError(null);
+    const params = new URLSearchParams();
+    if (salesFilter !== 'all') params.set('status', salesFilter);
+    if (debouncedQuery) params.set('q', debouncedQuery);
+    const qs = params.toString();
+    fetch(`${API_URL}/admin/sales${qs ? `?${qs}` : ''}`, { credentials: 'include' })
+      .then(r => {
+        if (!r.ok) { if (!cancelled) setFetchError(`Error ${r.status}`); return null; }
+        return r.json();
+      })
+      .then(d => {
+        if (cancelled || !d) return;
+        setSales(d.sales || []);
+        setSalesTotal(d.total ?? (d.sales || []).length);
+      })
+      .catch(err => { if (!cancelled) setFetchError(err.message); })
+      .finally(() => { if (!cancelled) setSalesLoading(false); });
+    return () => { cancelled = true; };
+  }, [tab, salesFilter, debouncedQuery]);
+
+  useEffect(() => {
+    if (tab === 'listings') { setLoading(false); return; }
     setLoading(true);
     setFetchError(null);
-    if (tab === 'listings') {
-      const qs = salesFilter !== 'all' ? `?status=${salesFilter}` : '';
-      fetch(`${API_URL}/admin/sales${qs}`, { credentials: 'include' })
-        .then(r => {
-          if (!r.ok) { setFetchError(`Error ${r.status}`); return null; }
-          return r.json();
-        })
-        .then(d => d && setSales(d.sales || []))
-        .catch(err => setFetchError(err.message))
-        .finally(() => setLoading(false));
-    } else if (tab === 'users') {
+    if (tab === 'users') {
       fetch(`${API_URL}/admin/users`, { credentials: 'include' })
         .then(r => {
           if (!r.ok) { setFetchError(`Error ${r.status}`); return null; }
@@ -96,21 +117,10 @@ export default function AdminDashboard({ user, onClose }) {
     loadStats();
   };
 
-  const deleteListing = async () => {
-    const sale = confirmDelete;
-    setDeleting(true);
-    try {
-      const res = await fetch(`${API_URL}/admin/listings/${sale.id}`, { method: 'DELETE', credentials: 'include' });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) throw new Error(data.error || `Error ${res.status}`);
-      setSales(prev => prev.filter(s => s.id !== sale.id));
-      showToast(true, `Deleted "${sale.title}".`);
-      loadStats();
-    } catch (err) {
-      showToast(false, `Delete failed: ${err.message}`);
-    }
-    setDeleting(false);
-    setConfirmDelete(null);
+  const onListingDeleted = (id) => {
+    setSales(prev => prev.filter(s => s.id !== id));
+    setSalesTotal(t => Math.max(0, t - 1));
+    loadStats();
   };
 
   const patchUser = async (id, role) => {
@@ -259,9 +269,33 @@ export default function AdminDashboard({ user, onClose }) {
         )}
 
         {/* ── Listings tab ── */}
-        {tab === 'listings' && !loading && (
+        {tab === 'listings' && (
           <div>
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+            <div style={{ position: 'relative', marginBottom: '12px' }}>
+              <Search size={16} color="#9A8472" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+              {/* type="text" + role="searchbox": type="search" adds the
+                  browser's own clear (×) next to ours. */}
+              <input
+                type="text"
+                role="searchbox"
+                value={salesQuery}
+                onChange={e => setSalesQuery(e.target.value)}
+                placeholder="Search all listings by title, city, address, ZIP, source, description, or ID…"
+                aria-label="Search all listings"
+                style={{
+                  width: '100%', boxSizing: 'border-box', padding: '10px 36px 10px 36px',
+                  borderRadius: '10px', border: '1px solid #E8DCC8', background: '#FBF5EC',
+                  fontSize: '14px', fontFamily: 'inherit', color: '#2C1F17', outline: 'none',
+                }}
+              />
+              {salesQuery && (
+                <button onClick={() => setSalesQuery('')} aria-label="Clear search" style={{
+                  position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)',
+                  background: 'none', border: 'none', cursor: 'pointer', color: '#9A8472', padding: '4px', display: 'flex',
+                }}><X size={16} /></button>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
               {['all', 'pending', 'active', 'rejected'].map(f => (
                 <button key={f} onClick={() => setSalesFilter(f)} style={{
                   padding: '5px 14px', borderRadius: '8px', border: '1px solid #E8DCC8',
@@ -271,8 +305,14 @@ export default function AdminDashboard({ user, onClose }) {
                   textTransform: 'capitalize',
                 }}>{f}</button>
               ))}
+              <span style={{ marginLeft: 'auto', fontSize: '13px', color: '#9A8472', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                {salesLoading && <Loader2 size={14} className="spin" />}
+                {!salesLoading && (sales.length < salesTotal
+                  ? `Showing ${sales.length} of ${salesTotal} ${debouncedQuery ? 'matches' : 'listings'} — search to narrow down`
+                  : `${salesTotal} ${debouncedQuery ? (salesTotal === 1 ? 'match' : 'matches') : (salesTotal === 1 ? 'listing' : 'listings')}`)}
+              </span>
             </div>
-            <div style={{ overflowX: 'auto' }}>
+            <div style={{ overflowX: 'auto', opacity: salesLoading ? 0.5 : 1, transition: 'opacity 0.15s' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
                 <thead>
                   <tr style={{ borderBottom: '2px solid #E8DCC8', color: '#9A8472', textAlign: 'left' }}>
@@ -298,13 +338,15 @@ export default function AdminDashboard({ user, onClose }) {
                           {sale.status !== 'active'   && actionBtn('#5A6E50', 'Approve', () => patchSale(sale.id, 'active'))}
                           {sale.status !== 'rejected' && actionBtn('#8C3A2A', 'Reject',  () => patchSale(sale.id, 'rejected'))}
                           {sale.status === 'active'   && actionBtn('#8C6B1F', 'Pending', () => patchSale(sale.id, 'pending'))}
-                          {actionBtn('#B3261E', 'Delete', () => setConfirmDelete(sale))}
+                          <AdminDeleteButton sale={sale} onDeleted={onListingDeleted} variant="compact" />
                         </div>
                       </td>
                     </tr>
                   ))}
-                  {sales.length === 0 && (
-                    <tr><td colSpan={6} style={{ padding: '40px', textAlign: 'center', color: '#9A8472' }}>No listings found.</td></tr>
+                  {sales.length === 0 && !salesLoading && (
+                    <tr><td colSpan={6} style={{ padding: '40px', textAlign: 'center', color: '#9A8472' }}>
+                      {debouncedQuery ? `No listings match "${debouncedQuery}".` : 'No listings found.'}
+                    </td></tr>
                   )}
                 </tbody>
               </table>
@@ -409,44 +451,6 @@ export default function AdminDashboard({ user, onClose }) {
               </div>
             )}
           </div>
-        )}
-
-        {confirmDelete && (
-          <div onClick={() => !deleting && setConfirmDelete(null)} style={{
-            position: 'fixed', inset: 0, background: 'rgba(44, 31, 23, 0.5)', zIndex: 400,
-            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px',
-          }}>
-            <div role="dialog" aria-modal="true" onClick={e => e.stopPropagation()} style={{
-              background: '#FFFCF6', borderRadius: '16px', padding: '24px', maxWidth: '420px', width: '100%',
-              boxShadow: '0 20px 60px rgba(44, 31, 23, 0.3)',
-            }}>
-              <p style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 700, color: '#2C1F17' }}>
-                Delete this listing? This cannot be undone.
-              </p>
-              <p style={{ margin: '0 0 20px', fontSize: '13px', color: '#6B5444' }}>
-                {confirmDelete.title} · {confirmDelete.city}, {confirmDelete.state} · {confirmDelete.source}
-              </p>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                <button onClick={() => setConfirmDelete(null)} disabled={deleting} style={{
-                  padding: '8px 16px', borderRadius: '8px', border: '1px solid #E8DCC8', background: '#FBF5EC',
-                  color: '#6B5444', fontWeight: 600, fontFamily: 'inherit', cursor: 'pointer',
-                }}>Cancel</button>
-                <button onClick={deleteListing} disabled={deleting} style={{
-                  padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#B3261E',
-                  color: '#FFFCF6', fontWeight: 700, fontFamily: 'inherit', cursor: deleting ? 'wait' : 'pointer',
-                }}>{deleting ? 'Deleting…' : 'Confirm'}</button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {toast && (
-          <div role="status" style={{
-            position: 'fixed', bottom: '24px', left: '50%', transform: 'translateX(-50%)', zIndex: 500,
-            padding: '12px 18px', borderRadius: '10px', fontSize: '14px', fontWeight: 600,
-            color: '#FFFCF6', background: toast.ok ? '#5A6E50' : '#8C3A2A',
-            boxShadow: '0 8px 24px rgba(44, 31, 23, 0.25)',
-          }}>{toast.text}</div>
         )}
 
         {approvingSuggestion && (

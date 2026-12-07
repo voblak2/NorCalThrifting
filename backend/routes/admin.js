@@ -155,8 +155,9 @@ router.get('/analytics', requireAdmin, async (req, res) => {
 // List sales (all statuses)
 router.get('/sales', requireAdmin, async (req, res) => {
   try {
-    const sales = await getAdminSales({ status: req.query.status || null });
-    res.json({ count: sales.length, sales });
+    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : '';
+    const { sales, total } = await getAdminSales({ status: req.query.status || null, q });
+    res.json({ count: sales.length, total, sales });
   } catch (err) {
     console.error('[api] admin/sales error:', err);
     res.status(500).json({ error: 'query_failed' });

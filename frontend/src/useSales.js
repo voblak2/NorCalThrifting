@@ -3,7 +3,7 @@
 // ThriftDirectory). The homepage's own sales fetch stays bespoke — it needs
 // debouncing, a slow-cold-start retry, and bundled sample-data fallback that
 // don't fit this shape.
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { API_URL } from './shared.js';
 
 export function useSales(queryString) {
@@ -24,5 +24,9 @@ export function useSales(queryString) {
       .finally(() => setLoading(false));
   }, [queryString]);
 
-  return { sales, loading, error };
+  // Drop one listing locally (after an admin deletes it). Stable identity so
+  // it can be handed to memoized SaleCards.
+  const removeSale = useCallback(id => setSales(prev => prev.filter(s => s.id !== id)), []);
+
+  return { sales, loading, error, removeSale };
 }

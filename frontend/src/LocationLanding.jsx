@@ -8,7 +8,7 @@ import { useSales } from './useSales.js';
 
 export default function LocationLanding({ region }) {
   const config = LOCATIONS[region];
-  const { sales, loading, error } = useSales('limit=500');
+  const { sales, loading, error, removeSale } = useSales('limit=500');
   const [expandedIds, setExpandedIds] = useState(new Set());
 
   const filtered = useMemo(() => {
@@ -116,6 +116,7 @@ export default function LocationLanding({ region }) {
                 sale={sale}
                 expanded={expandedIds.has(sale.id)}
                 onToggleExpanded={() => toggleExpanded(sale.id)}
+                onDeleted={removeSale}
               />
             ))}
           </div>

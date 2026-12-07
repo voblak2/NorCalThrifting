@@ -657,24 +657,45 @@ export async function hasFavorite(userId, saleId) {
 
 // ---------- Admin ----------
 
-export async function getAdminSales({ status = null, limit = 200 } = {}) {
+// Admin listings view. `q` searches every unexpired listing (not just the
+// first page): each whitespace-separated word must appear in at least one of
+// title/description/address/city/zip/source (case-insensitive), and a bare
+// number also matches the listing id exactly. Returns the page of rows plus
+// `total`, the full match count, so the UI can say "showing 200 of 731".
+export async function getAdminSales({ status = null, q = '', limit = 200 } = {}) {
   const where = [`(expires_at IS NULL OR expires_at >= ?)`];
   const args = [pacificToday()];
   if (status && status !== 'all') {
     where.push('status = ?');
     args.push(status);
   }
-  const result = await client.execute({
-    sql: `
-      SELECT * FROM sales
-      WHERE ${where.join(' AND ')}
-      ORDER BY
-        CASE WHEN status = 'pending' THEN 0 ELSE 1 END,
-        created_at DESC
-      LIMIT ${Math.min(parseInt(limit) || 200, 500)}`,
-    args,
-  });
-  return result.rows.map(deserialize);
+  const terms = String(q || '').trim().split(/\s+/).filter(Boolean).slice(0, 8);
+  if (terms.length) {
+    const textCols = ['title', 'description', 'address', 'city', 'zip', 'source'];
+    const termClauses = terms.map(term => {
+      const like = `%${term.toLowerCase().replace(/[\\%_]/g, c => '\\' + c)}%`;
+      const parts = textCols.map(col => `LOWER(COALESCE(${col}, '')) LIKE ? ESCAPE '\\'`);
+      args.push(...textCols.map(() => like));
+      if (/^\d+$/.test(term)) { parts.push('id = ?'); args.push(parseInt(term, 10)); }
+      return `(${parts.join(' OR ')})`;
+    });
+    where.push(termClauses.join(' AND '));
+  }
+  const whereSql = where.join(' AND ');
+  const [rows, count] = await client.batch([
+    {
+      sql: `
+        SELECT * FROM sales
+        WHERE ${whereSql}
+        ORDER BY
+          CASE WHEN status = 'pending' THEN 0 ELSE 1 END,
+          created_at DESC
+        LIMIT ${Math.min(parseInt(limit) || 200, 500)}`,
+      args,
+    },
+    { sql: `SELECT COUNT(*) AS n FROM sales WHERE ${whereSql}`, args },
+  ], 'read');
+  return { sales: rows.rows.map(deserialize), total: Number(count.rows[0].n) };
 }
 
 export async function updateSaleStatus(id, status) {
