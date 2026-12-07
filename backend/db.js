@@ -684,6 +684,19 @@ export async function updateSaleStatus(id, status) {
   });
 }
 
+// Hard-delete one listing. Favorites are removed explicitly in the same
+// write transaction rather than relying on the ON DELETE CASCADE, which
+// SQLite only honors when PRAGMA foreign_keys is on for the connection
+// (true on Turso, not guaranteed for a local file: DB). Returns whether a
+// sales row was actually deleted.
+export async function deleteSale(id) {
+  const [, result] = await client.batch([
+    { sql: 'DELETE FROM favorites WHERE sale_id = ?', args: [id] },
+    { sql: 'DELETE FROM sales WHERE id = ?',          args: [id] },
+  ], 'write');
+  return result.rowsAffected > 0;
+}
+
 export async function getAllUsers() {
   const result = await client.execute(
     `SELECT id, name, email, role, created_at FROM users ORDER BY created_at DESC`

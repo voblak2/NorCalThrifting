@@ -24,6 +24,14 @@ export default function AdminDashboard({ user, onClose }) {
   const [scraperResult, setScraperResult] = useState(null);
   const [approvingSuggestion, setApprovingSuggestion] = useState(null);
   const [approvedNotice, setApprovedNotice] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null); // sale awaiting confirmation
+  const [deleting, setDeleting]     = useState(false);
+  const [toast, setToast]           = useState(null);       // { ok, text }
+
+  const showToast = (ok, text) => {
+    setToast({ ok, text });
+    setTimeout(() => setToast(null), 3500);
+  };
 
   const loadStats = useCallback(() => {
     fetch(`${API_URL}/admin/stats`, { credentials: 'include' })
@@ -86,6 +94,23 @@ export default function AdminDashboard({ user, onClose }) {
     }).catch(() => {});
     setSales(prev => prev.map(s => s.id === id ? { ...s, status } : s));
     loadStats();
+  };
+
+  const deleteListing = async () => {
+    const sale = confirmDelete;
+    setDeleting(true);
+    try {
+      const res = await fetch(`${API_URL}/admin/listings/${sale.id}`, { method: 'DELETE', credentials: 'include' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || `Error ${res.status}`);
+      setSales(prev => prev.filter(s => s.id !== sale.id));
+      showToast(true, `Deleted "${sale.title}".`);
+      loadStats();
+    } catch (err) {
+      showToast(false, `Delete failed: ${err.message}`);
+    }
+    setDeleting(false);
+    setConfirmDelete(null);
   };
 
   const patchUser = async (id, role) => {
@@ -273,6 +298,7 @@ export default function AdminDashboard({ user, onClose }) {
                           {sale.status !== 'active'   && actionBtn('#5A6E50', 'Approve', () => patchSale(sale.id, 'active'))}
                           {sale.status !== 'rejected' && actionBtn('#8C3A2A', 'Reject',  () => patchSale(sale.id, 'rejected'))}
                           {sale.status === 'active'   && actionBtn('#8C6B1F', 'Pending', () => patchSale(sale.id, 'pending'))}
+                          {actionBtn('#B3261E', 'Delete', () => setConfirmDelete(sale))}
                         </div>
                       </td>
                     </tr>
@@ -383,6 +409,44 @@ export default function AdminDashboard({ user, onClose }) {
               </div>
             )}
           </div>
+        )}
+
+        {confirmDelete && (
+          <div onClick={() => !deleting && setConfirmDelete(null)} style={{
+            position: 'fixed', inset: 0, background: 'rgba(44, 31, 23, 0.5)', zIndex: 400,
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px',
+          }}>
+            <div role="dialog" aria-modal="true" onClick={e => e.stopPropagation()} style={{
+              background: '#FFFCF6', borderRadius: '16px', padding: '24px', maxWidth: '420px', width: '100%',
+              boxShadow: '0 20px 60px rgba(44, 31, 23, 0.3)',
+            }}>
+              <p style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 700, color: '#2C1F17' }}>
+                Delete this listing? This cannot be undone.
+              </p>
+              <p style={{ margin: '0 0 20px', fontSize: '13px', color: '#6B5444' }}>
+                {confirmDelete.title} · {confirmDelete.city}, {confirmDelete.state} · {confirmDelete.source}
+              </p>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button onClick={() => setConfirmDelete(null)} disabled={deleting} style={{
+                  padding: '8px 16px', borderRadius: '8px', border: '1px solid #E8DCC8', background: '#FBF5EC',
+                  color: '#6B5444', fontWeight: 600, fontFamily: 'inherit', cursor: 'pointer',
+                }}>Cancel</button>
+                <button onClick={deleteListing} disabled={deleting} style={{
+                  padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#B3261E',
+                  color: '#FFFCF6', fontWeight: 700, fontFamily: 'inherit', cursor: deleting ? 'wait' : 'pointer',
+                }}>{deleting ? 'Deleting…' : 'Confirm'}</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {toast && (
+          <div role="status" style={{
+            position: 'fixed', bottom: '24px', left: '50%', transform: 'translateX(-50%)', zIndex: 500,
+            padding: '12px 18px', borderRadius: '10px', fontSize: '14px', fontWeight: 600,
+            color: '#FFFCF6', background: toast.ok ? '#5A6E50' : '#8C3A2A',
+            boxShadow: '0 8px 24px rgba(44, 31, 23, 0.25)',
+          }}>{toast.text}</div>
         )}
 
         {approvingSuggestion && (

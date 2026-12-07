@@ -5,7 +5,7 @@ import { generateSecret, generateURI, verify as verifyTotp } from 'otplib';
 import QRCode from 'qrcode';
 import { requireAdmin } from '../auth.js';
 import {
-  getAdminSales, updateSaleStatus,
+  getAdminSales, updateSaleStatus, deleteSale,
   getAllUsers, updateUserRole,
   countSales, countUsers, countPendingSales, getLastScraperRun,
   getStoreSuggestions, getStoreSuggestionById, updateStoreSuggestionStatus,
@@ -177,6 +177,21 @@ router.patch('/sales/:id', requireAdmin, async (req, res) => {
   } catch (err) {
     console.error('[api] admin/sales patch error:', err);
     res.status(500).json({ error: 'update_failed' });
+  }
+});
+
+// Hard-delete a listing (and its favorites). Note: a scraped/seeded row can
+// come back on that source's next run (same source + source_id upsert).
+router.delete('/listings/:id', requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid_id' });
+  try {
+    const deleted = await deleteSale(id);
+    if (!deleted) return res.status(404).json({ error: 'not_found' });
+    res.json({ success: true });
+  } catch (err) {
+    console.error('[api] admin/listings delete error:', err);
+    res.status(500).json({ error: 'delete_failed' });
   }
 });
 
